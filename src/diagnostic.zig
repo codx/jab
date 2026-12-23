@@ -258,78 +258,56 @@ pub const DiagnosticList = struct {
     }
 };
 
-/// Groups for --skip: "bash", "py", "hcl", "json", "yaml", "md", "ext"
-const GroupRange = struct { lo: u16, hi: u16 };
-const skip_groups = [_]struct { name: []const u8, range: GroupRange }{
-    .{ .name = "bash", .range = .{ .lo = 1001, .hi = 1999 } },
-    .{ .name = "py", .range = .{ .lo = 2001, .hi = 2999 } },
-    .{ .name = "hcl", .range = .{ .lo = 3001, .hi = 3999 } },
-    .{ .name = "json", .range = .{ .lo = 4001, .hi = 4999 } },
-    .{ .name = "yaml", .range = .{ .lo = 5001, .hi = 5999 } },
-    .{ .name = "toml", .range = .{ .lo = 7001, .hi = 7999 } },
-    .{ .name = "md", .range = .{ .lo = 6001, .hi = 6999 } },
-    .{ .name = "ext", .range = .{ .lo = 9001, .hi = 9999 } },
-};
-
 pub const SkipSet = struct {
-    skip_lint: bool = false,
+    rules: std.enums.EnumSet(RuleId) = .empty,
     skip_format: bool = false,
-    rule_codes: [32]u16 = @splat(0),
-    rule_count: u8 = 0,
-    group_mask: u8 = 0, // bit per group in skip_groups
 
     pub fn shouldSkip(self: SkipSet, rule: RuleId) bool {
-        if (self.skip_lint and rule.category() == .lint) return true;
-        if (self.skip_format and rule.category() == .format) return true;
-        const c = rule.code();
-        // Check group skips
-        inline for (skip_groups, 0..) |g, i| {
-            if (self.group_mask & (@as(u8, 1) << @intCast(i)) != 0) {
-                if (c >= g.range.lo and c <= g.range.hi) return true;
-            }
-        }
-        for (self.rule_codes[0..self.rule_count]) |rc| {
-            if (rc == c) return true;
-        }
-        return false;
+        return self.rules.contains(rule);
     }
 
-    pub fn addRule(self: *SkipSet, c: u16) void {
-        if (self.rule_count < 32) {
-            self.rule_codes[self.rule_count] = c;
-            self.rule_count += 1;
-        }
+    pub fn addRule(self: *SkipSet, rule: RuleId) void {
+        self.rules.insert(rule);
     }
 
-    pub fn parse(skip_str: []const u8) SkipSet {
+    pub fn parse(tokens: []const u8) SkipSet {
         var set = SkipSet{};
-        var iter = std.mem.splitScalar(u8, skip_str, ',');
-        while (iter.next()) |token| {
-            const trimmed = std.mem.trim(u8, token, " ");
-            if (trimmed.len == 0) continue;
-            if (std.mem.eql(u8, trimmed, "lint")) {
-                set.skip_lint = true;
+        set.add(tokens);
+        return set;
+    }
+
+    pub fn add(self: *SkipSet, tokens: []const u8) void {
+        var iter = std.mem.tokenizeScalar(u8, tokens, ',');
+        while (iter.next()) |raw| {
+            const token = std.mem.trim(u8, raw, " \t");
+            if (std.mem.startsWith(u8, token, "JB")) {
+                const digits = token[2..];
+                if (digits.len == 0 or digits.len > 4 or std.mem.indexOfNone(u8, digits, "0123456789") != null) continue;
+                const code = std.fmt.parseInt(u16, digits, 10) catch continue;
+                if (std.enums.fromInt(RuleId, code)) |rule| self.addRule(rule);
                 continue;
             }
-            if (std.mem.eql(u8, trimmed, "format")) {
-                set.skip_format = true;
-                continue;
-            }
-            // Check group names (bash, py, hcl, json, yaml, ext)
-            var matched_group = false;
-            inline for (skip_groups, 0..) |g, i| {
-                if (std.mem.eql(u8, trimmed, g.name)) {
-                    set.group_mask |= @as(u8, 1) << @intCast(i);
-                    matched_group = true;
-                }
-            }
-            if (matched_group) continue;
-            // Try rule name lookup
-            if (RuleId.fromName(trimmed)) |rule| {
-                set.addRule(rule.code());
+
+            // The thousands digit identifies the rule group.
+            if (std.mem.eql(u8, token, "format")) self.skip_format = true;
+            for (std.enums.values(RuleId)) |rule| {
+                const group: []const u8 = switch (rule.code() / 1000) {
+                    1 => "bash",
+                    2 => "py",
+                    3 => "hcl",
+                    4 => "json",
+                    5 => "yaml",
+                    6 => "md",
+                    7 => "toml",
+                    9 => "ext",
+                    else => "",
+                };
+                if (std.mem.eql(u8, token, rule.name()) or
+                    std.mem.eql(u8, token, @tagName(rule.category())) or
+                    (token.len > 0 and std.mem.eql(u8, token, group)))
+                    self.addRule(rule);
             }
         }
-        return set;
     }
 };
 
@@ -355,7 +333,6 @@ test "RuleId fromName" {
 
 test "SkipSet parse names" {
     const set = SkipSet.parse("lint,trailing-whitespace");
-    try std.testing.expect(set.skip_lint);
     try std.testing.expect(!set.skip_format);
     try std.testing.expect(set.shouldSkip(RuleId.trailing_whitespace));
     try std.testing.expect(set.shouldSkip(RuleId.json_dup_keys)); // lint category
@@ -368,4 +345,20 @@ test "SkipSet parse group" {
     try std.testing.expect(set.shouldSkip(RuleId.bash_backtick));
     try std.testing.expect(!set.shouldSkip(RuleId.py_bare_except));
     try std.testing.expect(!set.shouldSkip(RuleId.trailing_whitespace));
+}
+
+test "skip codes are exact and repeated options accumulate" {
+    var set = SkipSet.parse("JB1001, JB0001, JB2");
+    set.add("py/bare-except,JB9999,JB1_3,JB");
+    try std.testing.expect(set.shouldSkip(.bash_unquoted_var));
+    try std.testing.expect(set.shouldSkip(.trailing_whitespace));
+    try std.testing.expect(set.shouldSkip(.utf8_bom));
+    try std.testing.expect(set.shouldSkip(.py_bare_except));
+    try std.testing.expect(!set.shouldSkip(.bash_unquoted_cmd_sub));
+    try std.testing.expect(!set.shouldSkip(.secret));
+}
+
+test "skip categories cover every rule" {
+    const set = SkipSet.parse("lint,format");
+    for (std.enums.values(RuleId)) |rule| try std.testing.expect(set.shouldSkip(rule));
 }

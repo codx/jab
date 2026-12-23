@@ -14,8 +14,7 @@ pub fn scan(
     var diags: DiagnosticList = .{};
     var line: u32 = 1;
     var col: u32 = 1;
-    var has_crlf = false;
-    var has_lf = false;
+    const mixed = !skip.shouldSkip(.mixed_line_endings) and hasMixedEndings(source);
     var result: std.ArrayList(u8) = .empty;
 
     var i: usize = 0;
@@ -34,13 +33,13 @@ pub fn scan(
         }
 
         // JB0002: UTF-8 BOM
-        if (i == 0 and source.len >= 3 and source[0] == 0xEF and source[1] == 0xBB and source[2] == 0xBF) {
+        if (i == 0 and std.mem.startsWith(u8, source, "\xef\xbb\xbf")) {
             if (!skip.shouldSkip(.utf8_bom)) {
                 diags.add(allocator, .{ .rule = .utf8_bom, .line = 1, .col = 1, .message = "UTF-8 BOM detected", .span_len = 3 }) catch {};
-            }
-            if (!dry_run) {
-                i += 3;
-                continue;
+                if (!dry_run) {
+                    i += 3;
+                    continue;
+                }
             }
             result.appendSlice(allocator, source[0..3]) catch {};
             i += 3;
@@ -48,22 +47,8 @@ pub fn scan(
             continue;
         }
 
-        // CRLF handling for JB0008
-        if (b == '\r' and i + 1 < source.len and source[i + 1] == '\n') {
-            has_crlf = true;
-            if (!dry_run) {
-                i += 1;
-                continue;
-            }
-            result.append(allocator, b) catch {};
-            i += 1;
-            col += 1;
-            continue;
-        }
-
-        if (b == '\n') {
-            has_lf = true;
-
+        const crlf = b == '\r' and i + 1 < source.len and source[i + 1] == '\n';
+        if (b == '\n' or crlf) {
             // JB0001: Trailing whitespace
             if (!skip.shouldSkip(.trailing_whitespace)) {
                 const line_start = findLineStart(source, i);
@@ -86,6 +71,10 @@ pub fn scan(
                 }
             }
 
+            if (crlf) {
+                if (dry_run or !mixed) result.append(allocator, '\r') catch {};
+                i += 1;
+            }
             result.append(allocator, '\n') catch {};
             line += 1;
             col = 1;
@@ -109,10 +98,8 @@ pub fn scan(
             const codepoint = decodeUtf8(source[i..][0..seq_len]);
             if (codepoint) |cp| {
                 // JB0003: Zero-width characters
-                if (isZeroWidth(cp)) {
-                    if (!skip.shouldSkip(.zero_width)) {
-                        diags.add(allocator, .{ .rule = .zero_width, .line = line, .col = col, .message = "Zero-width character", .span_len = @intCast(seq_len) }) catch {};
-                    }
+                if (isZeroWidth(cp) and !skip.shouldSkip(.zero_width)) {
+                    diags.add(allocator, .{ .rule = .zero_width, .line = line, .col = col, .message = "Zero-width character", .span_len = @intCast(seq_len) }) catch {};
                     if (!dry_run) {
                         i += seq_len;
                         continue;
@@ -120,10 +107,8 @@ pub fn scan(
                 }
 
                 // JB0004: Bidi overrides
-                if (isBidiOverride(cp)) {
-                    if (!skip.shouldSkip(.bidi_override)) {
-                        diags.add(allocator, .{ .rule = .bidi_override, .line = line, .col = col, .message = "Bidi override character (CVE-2021-42574)", .span_len = @intCast(seq_len) }) catch {};
-                    }
+                if (isBidiOverride(cp) and !skip.shouldSkip(.bidi_override)) {
+                    diags.add(allocator, .{ .rule = .bidi_override, .line = line, .col = col, .message = "Bidi override character (CVE-2021-42574)", .span_len = @intCast(seq_len) }) catch {};
                     if (!dry_run) {
                         i += seq_len;
                         continue;
@@ -131,10 +116,8 @@ pub fn scan(
                 }
 
                 // JB0005: Non-breaking space
-                if (cp == 0x00A0) {
-                    if (!skip.shouldSkip(.nbsp)) {
-                        diags.add(allocator, .{ .rule = .nbsp, .line = line, .col = col, .message = "Non-breaking space", .span_len = @intCast(seq_len), .suggestion = "Replace with regular space" }) catch {};
-                    }
+                if (cp == 0x00A0 and !skip.shouldSkip(.nbsp)) {
+                    diags.add(allocator, .{ .rule = .nbsp, .line = line, .col = col, .message = "Non-breaking space", .span_len = @intCast(seq_len), .suggestion = "Replace with regular space" }) catch {};
                     if (!dry_run) {
                         result.append(allocator, ' ') catch {};
                         i += seq_len;
@@ -151,17 +134,11 @@ pub fn scan(
                 }
 
                 // JB0010: Smart quotes
-                if (isSmartQuote(cp)) {
-                    if (!skip.shouldSkip(.smart_quote)) {
-                        const replacement: []const u8 = if (cp == 0x201C or cp == 0x201D) "\"" else "'";
-                        diags.add(allocator, .{ .rule = .smart_quote, .line = line, .col = col, .message = "Smart quote", .span_len = @intCast(seq_len), .suggestion = replacement }) catch {};
-                    }
+                if (isSmartQuote(cp) and !skip.shouldSkip(.smart_quote)) {
+                    const replacement: []const u8 = if (cp == 0x201C or cp == 0x201D) "\"" else "'";
+                    diags.add(allocator, .{ .rule = .smart_quote, .line = line, .col = col, .message = "Smart quote", .span_len = @intCast(seq_len), .suggestion = replacement }) catch {};
                     if (!dry_run) {
-                        if (cp == 0x201C or cp == 0x201D) {
-                            result.append(allocator, '"') catch {};
-                        } else {
-                            result.append(allocator, '\'') catch {};
-                        }
+                        result.appendSlice(allocator, replacement) catch {};
                         i += seq_len;
                         col += 1;
                         continue;
@@ -208,7 +185,7 @@ pub fn scan(
     }
 
     // JB0008: Mixed line endings
-    if (has_crlf and has_lf and !skip.shouldSkip(.mixed_line_endings)) {
+    if (mixed) {
         diags.add(allocator, .{ .rule = .mixed_line_endings, .line = 1, .col = 1, .message = "Mixed line endings (CRLF + LF)" }) catch {};
     }
 
@@ -221,6 +198,17 @@ pub fn scan(
     const changed = !std.mem.eql(u8, output, source);
 
     return .{ .output = output, .diagnostics = diags.slice(), .changed = changed };
+}
+
+fn hasMixedEndings(source: []const u8) bool {
+    var lf = false;
+    var crlf = false;
+    for (source, 0..) |byte, i| {
+        if (byte != '\n') continue;
+        if (i > 0 and source[i - 1] == '\r') crlf = true else lf = true;
+        if (lf and crlf) return true;
+    }
+    return false;
 }
 
 fn findLineStart(source: []const u8, pos: usize) usize {
@@ -499,7 +487,7 @@ test "JB0013 skip set" {
     defer arena.deinit();
     const alloc = arena.allocator();
     var s = SkipSet{};
-    s.addRule(13);
+    s.addRule(.secret);
     const r = scanSecrets(alloc, "AKIAIOSFODNN7EXAMPLE\n", s);
     try std.testing.expectEqual(@as(usize, 0), r.len);
 }
@@ -513,4 +501,25 @@ test "dry run returns original" {
     try std.testing.expectEqual(input.ptr, r.output.ptr);
     try std.testing.expect(!r.changed);
     try std.testing.expect(r.diagnostics.len >= 1);
+}
+
+test "skipped universal fixes preserve the original bytes" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const source = "\u{feff}a\u{200b}\u{202e}\u{a0}\u{201c}  \r\nb\n";
+    const result = scan(arena.allocator(), source, SkipSet.parse("JB1,JB2,JB3,JB4,JB5,JB8,JB10"), false);
+    try std.testing.expectEqualStrings(source, result.output);
+    try std.testing.expectEqual(0, result.diagnostics.len);
+}
+
+test "trim CRLF lines and normalize only mixed endings when enabled" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const alloc = arena.allocator();
+    const crlf = scan(alloc, "a  \r\nb\r\n", .{}, false);
+    try std.testing.expectEqualStrings("a\r\nb\r\n", crlf.output);
+    try std.testing.expectEqual(1, crlf.diagnostics.len);
+    const mixed = "a  \r\nb\n";
+    try std.testing.expectEqualStrings("a\nb\n", scan(alloc, mixed, .{}, false).output);
+    try std.testing.expectEqualStrings("a\r\nb\n", scan(alloc, mixed, SkipSet.parse("JB8"), false).output);
 }

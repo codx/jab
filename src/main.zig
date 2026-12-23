@@ -145,7 +145,7 @@ pub fn main(init: std.process.Init) !void {
                 std.process.exit(2);
             }
         } else if (std.mem.startsWith(u8, arg, "--skip=")) {
-            skip = SkipSet.parse(arg[7..]);
+            skip.add(arg[7..]);
         } else if (std.mem.startsWith(u8, arg, "--ignore=")) {
             try ignore_patterns.append(allocator, arg[9..]);
         } else if (arg.len > 0 and arg[0] != '-') {
@@ -224,7 +224,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     // Detect available external tools once (avoids repeated PATH lookups per file)
-    const tools = if (ext) external.ToolSet.detect(io, path_var) else external.ToolSet{};
+    const tools = if (ext) external.ToolSet.detect(io, path_var, skip) else external.ToolSet{};
 
     const color = text_output.Color.detect(io, env);
 
