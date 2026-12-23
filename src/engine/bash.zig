@@ -2,7 +2,6 @@ const std = @import("std");
 const diagnostic = @import("../diagnostic.zig");
 const indent_mod = @import("../indent.zig");
 const ts = @import("../treesitter.zig");
-const RuleId = diagnostic.RuleId;
 const Diagnostic = diagnostic.Diagnostic;
 const DiagnosticList = diagnostic.DiagnosticList;
 const SkipSet = diagnostic.SkipSet;
@@ -26,7 +25,7 @@ pub fn fix(
 
     var skip_local = skip;
     if (errexitEnabled(source)) {
-        skip_local.addRule(RuleId.bash_cd_no_check.code());
+        skip_local.addRule(.bash_cd_no_check);
     }
 
     var replacements: std.ArrayList(Replacement) = .empty;

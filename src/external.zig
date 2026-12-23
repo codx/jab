@@ -107,17 +107,17 @@ pub const ToolSet = struct {
     taplo: bool = false,
     nixfmt: bool = false,
 
-    pub fn detect(io: std.Io, path_var: []const u8) ToolSet {
+    pub fn detect(io: std.Io, path_var: []const u8, skip: diagnostic.SkipSet) ToolSet {
         return .{
-            .shellcheck = findOnPathIn(io, path_var, "shellcheck"),
-            .yamllint = findOnPathIn(io, path_var, "yamllint"),
-            .ruff = findOnPathIn(io, path_var, "ruff"),
-            .ty = findOnPathIn(io, path_var, "ty"),
-            .tofu = findOnPathIn(io, path_var, "tofu"),
-            .hadolint = findOnPathIn(io, path_var, "hadolint"),
-            .actionlint = findOnPathIn(io, path_var, "actionlint"),
-            .taplo = findOnPathIn(io, path_var, "taplo"),
-            .nixfmt = findOnPathIn(io, path_var, "nixfmt"),
+            .shellcheck = !skip.shouldSkip(.ext_shellcheck) and findOnPathIn(io, path_var, "shellcheck"),
+            .yamllint = !skip.shouldSkip(.ext_yamllint) and findOnPathIn(io, path_var, "yamllint"),
+            .ruff = !skip.shouldSkip(.ext_ruff) and findOnPathIn(io, path_var, "ruff"),
+            .ty = !skip.shouldSkip(.ext_ty) and findOnPathIn(io, path_var, "ty"),
+            .tofu = !skip.shouldSkip(.ext_tofu_fmt) and findOnPathIn(io, path_var, "tofu"),
+            .hadolint = !skip.shouldSkip(.ext_hadolint) and findOnPathIn(io, path_var, "hadolint"),
+            .actionlint = !skip.shouldSkip(.ext_actionlint) and findOnPathIn(io, path_var, "actionlint"),
+            .taplo = !skip.shouldSkip(.ext_taplo) and findOnPathIn(io, path_var, "taplo"),
+            .nixfmt = !skip.shouldSkip(.ext_nixfmt) and findOnPathIn(io, path_var, "nixfmt"),
         };
     }
 };

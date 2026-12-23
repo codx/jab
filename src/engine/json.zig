@@ -17,112 +17,68 @@ pub fn fix(
     var diags: DiagnosticList = .{};
     const is_jsonc = std.mem.endsWith(u8, path, ".jsonc");
 
-    // JB4002: Detect trailing commas (not an error in .jsonc)
-    const trailing_comma_positions = detectTrailingCommas(allocator, source);
-    if (trailing_comma_positions.len > 0 and !is_jsonc) {
-        for (trailing_comma_positions) |pos| {
-            if (!skip.shouldSkip(.json_trailing_comma)) {
-                const loc = lineCol(source, pos);
+    const commas = if (is_jsonc) &.{} else detectTrailingCommas(allocator, source);
+    const fix_commas = commas.len > 0 and !skip.shouldSkip(.json_trailing_comma);
+    if (fix_commas) {
+        for (commas) |pos| {
+            const loc = lineCol(source, pos);
+            diags.add(allocator, .{
+                .rule = .json_trailing_comma,
+                .line = loc.line,
+                .col = loc.col,
+                .message = "Trailing comma",
+                .span_len = 1,
+                .suggestion = "Remove trailing comma",
+            }) catch {};
+        }
+    }
+
+    // Validate without trailing commas, even when the user wants to keep them.
+    const clean = if (commas.len > 0) stripTrailingCommas(allocator, source, commas) else source;
+    // Only reserialize a lossless parse. Choosing a duplicate key would discard data.
+    const parsed = std.json.parseFromSlice(std.json.Value, allocator, clean, .{}) catch |err| blk: {
+        if (!skip.shouldSkip(.json_dup_keys)) {
+            if (err == error.DuplicateField) {
+                findDuplicateKeyPositions(allocator, clean, &diags);
+            } else {
                 diags.add(allocator, .{
-                    .rule = .json_trailing_comma,
-                    .line = loc.line,
-                    .col = loc.col,
-                    .message = "Trailing comma",
-                    .span_len = 1,
-                    .suggestion = "Remove trailing comma",
+                    .rule = .json_dup_keys,
+                    .line = 1,
+                    .col = 1,
+                    .message = "Invalid JSON syntax",
                 }) catch {};
             }
         }
-    }
+        break :blk null;
+    };
 
-    // Strip trailing commas for validation/formatting (always, to parse)
-    const clean_source = if (trailing_comma_positions.len > 0 and !is_jsonc)
-        stripTrailingCommas(allocator, source, trailing_comma_positions)
-    else
-        source;
-
-    // JB4001: Duplicate key detection via dual-parse
-    if (!skip.shouldSkip(.json_dup_keys)) {
-        detectDuplicateKeys(allocator, clean_source, &diags);
-    }
-
-    // Validate JSON
-    const valid = if (std.json.parseFromSlice(std.json.Value, allocator, clean_source, .{
-        .duplicate_field_behavior = .use_first,
-    })) |_| true else |_| false;
-
-    if (!valid) {
-        diags.add(allocator, .{
-            .rule = .json_dup_keys,
-            .line = 1,
-            .col = 1,
-            .message = "Invalid JSON syntax",
-        }) catch {};
-    }
-
-    if (dry_run) {
-        return .{
-            .output = source,
-            .diagnostics = diags.slice(),
-            .changed = false,
-        };
-    }
-
-    // Fix mode: strip trailing commas + reformat
-    if (valid) {
-        const formatted = formatJson(allocator, clean_source, source);
-        if (formatted) |output| {
-            return .{
-                .output = output,
-                .diagnostics = diags.slice(),
-                .changed = !std.mem.eql(u8, output, source),
-            };
+    var output = source;
+    if (!dry_run) {
+        if (fix_commas) output = clean;
+        if (!skip.skip_format and (commas.len == 0 or fix_commas)) {
+            if (parsed) |json| output = formatJson(allocator, json.value, source) orelse output;
         }
     }
-
-    // Fallback: just strip commas if we had them
-    if (trailing_comma_positions.len > 0 and !is_jsonc) {
-        const output = ensureTrailingNewline(allocator, clean_source);
-        return .{
-            .output = output,
-            .diagnostics = diags.slice(),
-            .changed = !std.mem.eql(u8, output, source),
-        };
-    }
-
     return .{
-        .output = source,
+        .output = output,
         .diagnostics = diags.slice(),
-        .changed = false,
+        .changed = !std.mem.eql(u8, output, source),
     };
 }
 
-fn formatJson(allocator: std.mem.Allocator, clean_source: []const u8, original: []const u8) ?[]const u8 {
+fn formatJson(allocator: std.mem.Allocator, value: std.json.Value, original: []const u8) ?[]const u8 {
     const style = indent_mod.detect(original);
-
-    const parsed = std.json.parseFromSlice(std.json.Value, allocator, clean_source, .{
-        .duplicate_field_behavior = .use_first,
-    }) catch return null;
-
     const opts: std.json.Stringify.Options = switch (style) {
         .tabs => .{ .whitespace = .indent_tab },
         .spaces_4 => .{ .whitespace = .indent_4 },
         else => .{ .whitespace = .indent_2 },
     };
 
-    const json_str = std.json.Stringify.valueAlloc(allocator, parsed.value, opts) catch return null;
+    const json_str = std.json.Stringify.valueAlloc(allocator, value, opts) catch return null;
 
     var result: std.ArrayList(u8) = .empty;
     result.appendSlice(allocator, json_str) catch return null;
     result.append(allocator, '\n') catch return null;
-    return result.items;
-}
-
-fn ensureTrailingNewline(allocator: std.mem.Allocator, source: []const u8) []const u8 {
-    if (source.len > 0 and source[source.len - 1] == '\n') return source;
-    var result: std.ArrayList(u8) = .empty;
-    result.appendSlice(allocator, source) catch return source;
-    result.append(allocator, '\n') catch return source;
     return result.items;
 }
 
@@ -183,25 +139,6 @@ fn stripTrailingCommas(allocator: std.mem.Allocator, source: []const u8, positio
         }
     }
     return result.items;
-}
-
-fn detectDuplicateKeys(allocator: std.mem.Allocator, source: []const u8, diags: *DiagnosticList) void {
-    // Parse twice: once with use_first, once with @"error" to detect duplicates
-    // If @"error" parse fails but use_first succeeds, there are duplicate keys
-    const ok_first = if (std.json.parseFromSlice(std.json.Value, allocator, source, .{
-        .duplicate_field_behavior = .use_first,
-    })) |_| true else |_| false;
-
-    if (!ok_first) return; // invalid JSON, skip duplicate check
-
-    const ok_error = if (std.json.parseFromSlice(std.json.Value, allocator, source, .{
-        .duplicate_field_behavior = .@"error",
-    })) |_| true else |_| false;
-
-    if (!ok_error) {
-        // There are duplicate keys — scan source to find them
-        findDuplicateKeyPositions(allocator, source, diags);
-    }
 }
 
 fn findDuplicateKeyPositions(allocator: std.mem.Allocator, source: []const u8, diags: *DiagnosticList) void {
@@ -399,4 +336,22 @@ test "jsonc allows trailing commas" {
         if (d.rule == .json_trailing_comma) found_trailing_comma = true;
     }
     try std.testing.expect(!found_trailing_comma);
+}
+
+test "fix preserves duplicate keys even if their diagnostic is skipped" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const source = "{\"a\":1,\"a\":2,}";
+    const result = fix(arena.allocator(), source, "file.json", SkipSet.parse("JB4001"), false);
+    try std.testing.expectEqualStrings("{\"a\":1,\"a\":2}", result.output);
+    try std.testing.expectEqual(1, result.diagnostics.len);
+}
+
+test "JSON formatting and trailing comma fixes can be skipped independently" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const source = "{\"a\":1,}";
+    const alloc = arena.allocator();
+    try std.testing.expectEqualStrings(source, fix(alloc, source, "file.json", SkipSet.parse("JB4002"), false).output);
+    try std.testing.expectEqualStrings("{\"a\":1}", fix(alloc, source, "file.json", SkipSet.parse("format"), false).output);
 }
