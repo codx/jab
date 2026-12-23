@@ -33,10 +33,6 @@ pub const RuleId = enum(u16) {
     py_none_equality = 2002,
     py_bool_equality = 2003,
 
-    // HCL
-    hcl_deprecated_interp = 3001,
-    hcl_dup_labels = 3002,
-
     // JSON
     json_dup_keys = 4001,
     json_trailing_comma = 4002,
@@ -55,7 +51,6 @@ pub const RuleId = enum(u16) {
 
     // External tools (--ext only)
     ext_shellcheck = 9001,
-    ext_tofu_fmt = 9002,
     ext_yamllint = 9003,
     ext_ruff = 9004,
     ext_ty = 9005,
@@ -96,8 +91,6 @@ pub const RuleId = enum(u16) {
             .py_bare_except => "py/bare-except",
             .py_none_equality => "py/none-equality",
             .py_bool_equality => "py/bool-equality",
-            .hcl_deprecated_interp => "hcl/deprecated-interp",
-            .hcl_dup_labels => "hcl/dup-labels",
             .json_dup_keys => "json/dup-keys",
             .json_trailing_comma => "json/trailing-comma",
             .yaml_truthy_string => "yaml/truthy-string",
@@ -107,7 +100,6 @@ pub const RuleId = enum(u16) {
             .md_heading_increment => "md/heading-increment",
             .md_no_empty_links => "md/no-empty-links",
             .ext_shellcheck => "shellcheck",
-            .ext_tofu_fmt => "tofu-fmt",
             .ext_yamllint => "yamllint",
             .ext_ruff => "ruff",
             .ext_ty => "ty",
@@ -155,8 +147,6 @@ pub const RuleId = enum(u16) {
             .py_bare_except => "Bare except clause",
             .py_none_equality => "Equality comparison with None",
             .py_bool_equality => "Equality comparison with True/False",
-            .hcl_deprecated_interp => "Deprecated interpolation-only expression",
-            .hcl_dup_labels => "Duplicate block labels",
             .json_dup_keys => "Duplicate keys",
             .json_trailing_comma => "Trailing comma",
             .yaml_truthy_string => "Ambiguous truthy string",
@@ -166,7 +156,6 @@ pub const RuleId = enum(u16) {
             .md_heading_increment => "Heading level skipped",
             .md_no_empty_links => "Empty link destination",
             .ext_shellcheck => "shellcheck diagnostic",
-            .ext_tofu_fmt => "tofu fmt diagnostic",
             .ext_yamllint => "yamllint diagnostic",
             .ext_ruff => "ruff diagnostic",
             .ext_ty => "ty type error",
@@ -179,7 +168,7 @@ pub const RuleId = enum(u16) {
 
     pub fn category(self: RuleId) Category {
         return switch (self) {
-            .trailing_whitespace, .mixed_line_endings, .ext_tofu_fmt, .ext_taplo, .ext_nixfmt => .format,
+            .trailing_whitespace, .mixed_line_endings, .ext_taplo, .ext_nixfmt => .format,
             else => .lint,
         };
     }
@@ -191,8 +180,6 @@ pub const RuleId = enum(u16) {
             .bash_unquoted_var, .bash_unquoted_cmd_sub, .bash_backtick, .bash_cd_no_check, .bash_unquoted_at, .bash_test_double_eq => true,
             .bash_read_no_r, .bash_local_mask_return, .bash_dollar_question, .bash_test_and_or => false,
             .py_bare_except, .py_none_equality, .py_bool_equality => true,
-            .hcl_deprecated_interp => true,
-            .hcl_dup_labels => false,
             .json_dup_keys => false,
             .json_trailing_comma => true,
             .yaml_truthy_string => true,
@@ -202,7 +189,6 @@ pub const RuleId = enum(u16) {
             .md_heading_increment => false,
             .md_no_empty_links => false,
             .ext_shellcheck => true,
-            .ext_tofu_fmt => true,
             .ext_yamllint => false,
             .ext_ruff => true,
             .ext_ty => false,
@@ -294,7 +280,6 @@ pub const SkipSet = struct {
                 const group: []const u8 = switch (rule.code() / 1000) {
                     1 => "bash",
                     2 => "py",
-                    3 => "hcl",
                     4 => "json",
                     5 => "yaml",
                     6 => "md",

@@ -53,14 +53,14 @@ pub fn main(init: std.process.Init) !void {
             var stdout_writer = std.Io.File.stdout().writer(io, &buf);
             const stdout = &stdout_writer.interface;
             try stdout.print(
-                \\jab {s} — lint, fix, and format Bash/JSON/YAML/Python/HCL
+                \\jab {s} — lint, fix, and format Bash/JSON/YAML/TOML/Python/Markdown
                 \\
                 \\Usage: jab [options] [files/dirs...]
                 \\
                 \\Options:
                 \\  -f, --fix        Fix and format files in-place
                 \\  --staged         Check only git-staged files (pre-commit mode)
-                \\  --ext            Also run external tools (shellcheck, yamllint, ruff, ty, tofu, hadolint, actionlint, taplo, nixfmt)
+                \\  --ext            Also run external tools (shellcheck, yamllint, ruff, ty, hadolint, actionlint, taplo, nixfmt)
                 \\  --skip=<rules>   Skip rules or categories (comma-separated, e.g. JB1001,JB2)
                 \\  --ignore=<pat>   Ignore files matching pattern (glob, repeatable)
                 \\  --all            Disable .gitignore and default skipped dirs (node_modules, vendor, target, dist, __pycache__)
@@ -89,7 +89,6 @@ pub fn main(init: std.process.Init) !void {
                 .{ .name = "yamllint", .pad = "      ", .langs = "YAML", .lpad = "            " },
                 .{ .name = "ruff", .pad = "          ", .langs = "Python", .lpad = "          " },
                 .{ .name = "ty", .pad = "            ", .langs = "Python", .lpad = "          " },
-                .{ .name = "tofu", .pad = "          ", .langs = "HCL/Terraform", .lpad = "   " },
                 .{ .name = "hadolint", .pad = "      ", .langs = "Dockerfile", .lpad = "      " },
                 .{ .name = "actionlint", .pad = "    ", .langs = "GH Actions", .lpad = "      " },
                 .{ .name = "taplo", .pad = "         ", .langs = "TOML", .lpad = "            " },
@@ -446,8 +445,6 @@ fn containsJunkDir(path: []const u8) bool {
         ".pytest_cache/",
         ".ruff_cache/",
         "node_modules/",
-        ".terraform/",
-        ".terragrunt-cache/",
         "zig-cache/",
         ".zig-cache/",
         "zig-out/",
@@ -494,14 +491,12 @@ test "isJunkFile rejects normal files" {
 test "containsJunkDir detects cache dirs" {
     try std.testing.expect(containsJunkDir("src/__pycache__/foo.pyc"));
     try std.testing.expect(containsJunkDir("node_modules/pkg/index.js"));
-    try std.testing.expect(containsJunkDir(".terraform/providers/foo"));
     try std.testing.expect(containsJunkDir("proj/.zig-cache/o/test"));
     try std.testing.expect(containsJunkDir("lib/foo.egg-info/PKG-INFO"));
 }
 
 test "containsJunkDir rejects normal paths" {
     try std.testing.expect(!containsJunkDir("src/main.zig"));
-    try std.testing.expect(!containsJunkDir("terraform/main.tf"));
 }
 
 fn loadGitignore(allocator: std.mem.Allocator, io: std.Io, patterns: *std.ArrayList([]const u8)) void {
@@ -654,7 +649,6 @@ comptime {
     _ = @import("engine/bash.zig");
     _ = @import("engine/yaml.zig");
     _ = @import("engine/python.zig");
-    _ = @import("engine/hcl.zig");
     _ = @import("treesitter.zig");
     _ = @import("walker.zig");
     _ = @import("git.zig");

@@ -16,7 +16,6 @@ pub const json = @import("engine/json.zig");
 pub const bash = @import("engine/bash.zig");
 pub const yaml = @import("engine/yaml.zig");
 pub const python = @import("engine/python.zig");
-pub const hcl = @import("engine/hcl.zig");
 pub const markdown = @import("engine/markdown.zig");
 pub const toml = @import("engine/toml.zig");
 
@@ -39,10 +38,6 @@ pub const registry = [_]struct {
     .{
         .extensions = &.{ ".py", ".pyi" },
         .engine = python,
-    },
-    .{
-        .extensions = &.{ ".tf", ".tfvars", ".hcl", ".tofu" },
-        .engine = hcl,
     },
     .{
         .extensions = &.{".md"},
@@ -83,13 +78,6 @@ test "findEngine matches yaml" {
 test "findEngine matches python" {
     try std.testing.expect(findEngine("app.py") == python);
     try std.testing.expect(findEngine("stubs.pyi") == python);
-}
-
-test "findEngine matches hcl" {
-    try std.testing.expect(findEngine("main.tf") == hcl);
-    try std.testing.expect(findEngine("vars.tfvars") == hcl);
-    try std.testing.expect(findEngine("config.hcl") == hcl);
-    try std.testing.expect(findEngine("main.tofu") == hcl);
 }
 
 test "findEngine matches markdown" {

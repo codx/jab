@@ -73,15 +73,7 @@ baseline-yamllint: ## Generate yamllint baseline for YAML fixtures
 	done > test/fixtures/yaml/yamllint-baseline.txt
 	@echo "Written to test/fixtures/yaml/yamllint-baseline.txt"
 
-baseline-terraform: ## Generate terraform fmt baseline for HCL fixtures
-	@echo "Generating terraform fmt baseline..."
-	@for f in test/fixtures/hcl/*.tf; do \
-		echo "--- $$f ---"; \
-		terraform fmt -check -diff "$$f" 2>/dev/null || true; \
-	done > test/fixtures/hcl/terraform-baseline.txt
-	@echo "Written to test/fixtures/hcl/terraform-baseline.txt"
-
-baselines: baseline-shellcheck baseline-yamllint baseline-terraform ## Generate all baselines
+baselines: baseline-shellcheck baseline-yamllint ## Generate all baselines
 
 install-hook: build ## Install jab as a git pre-commit hook
 	@git_dir=$$(git rev-parse --git-dir 2>/dev/null) || { echo "Not a git repo"; exit 1; }; \
@@ -97,7 +89,7 @@ checksums: release-all ## Generate SHA256 checksums for release binaries
 
 grammars: ## Materialize generated tree-sitter parser.c + headers from pinned flake inputs
 	@out=$$(nix build .#grammars --no-link --print-out-paths); \
-	for lang in bash python hcl; do \
+	for lang in bash python; do \
 		mkdir -p "grammars/$$lang/src/tree_sitter"; \
 		cp "$$out/$$lang/parser.c" "grammars/$$lang/src/parser.c"; \
 		cp vendor/tree-sitter/lib/src/parser.h \

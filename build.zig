@@ -94,16 +94,4 @@ fn addTreeSitter(b: *std.Build, mod: *std.Build.Module, ts_c: *std.Build.Module)
         .file = b.path("grammars/python/src/scanner.c"),
         .flags = &.{ "-std=c11", "-fno-exceptions" },
     });
-
-    mod.addIncludePath(b.path("grammars/hcl/src"));
-
-    mod.addCSourceFile(.{
-        .file = b.path("grammars/hcl/src/parser.c"),
-        .flags = &.{ "-std=c11", "-fno-exceptions" },
-    });
-
-    mod.addCSourceFile(.{
-        .file = b.path("grammars/hcl/src/scanner.c"),
-        .flags = &.{ "-std=c11", "-fno-exceptions" },
-    });
 }
