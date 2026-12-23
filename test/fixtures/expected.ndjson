@@ -17,9 +17,6 @@
 {"file":"test/fixtures/bash/unquoted_at.sh","line":3,"col":8,"rule":"bash/unquoted-var","message":"Unquoted variable expansion","severity":"lint","fixable":true,"suggestion":"Quote with double quotes"}
 {"file":"test/fixtures/bash/unquoted_vars.sh","line":2,"col":6,"rule":"bash/unquoted-var","message":"Unquoted variable expansion","severity":"lint","fixable":true,"suggestion":"Quote with double quotes"}
 {"file":"test/fixtures/bash/unquoted_vars.sh","line":3,"col":6,"rule":"bash/unquoted-var","message":"Unquoted variable expansion","severity":"lint","fixable":true,"suggestion":"Quote with double quotes"}
-{"file":"test/fixtures/hcl/duplicate_blocks.tf","line":5,"col":1,"rule":"hcl/dup-labels","message":"Duplicate block labels","severity":"lint","fixable":false}
-{"file":"test/fixtures/hcl/interpolation_only.tf","line":2,"col":19,"rule":"hcl/deprecated-interp","message":"Deprecated interpolation-only expression","severity":"lint","fixable":true,"suggestion":"var.ami"}
-{"file":"test/fixtures/hcl/interpolation_only.tf","line":3,"col":19,"rule":"hcl/deprecated-interp","message":"Deprecated interpolation-only expression","severity":"lint","fixable":true,"suggestion":"var.instance_type"}
 {"file":"test/fixtures/json/duplicate_keys.json","line":3,"col":3,"rule":"json/dup-keys","message":"Duplicate key","severity":"lint","fixable":false}
 {"file":"test/fixtures/json/trailing_comma.json","line":3,"col":14,"rule":"json/trailing-comma","message":"Trailing comma","severity":"lint","fixable":true,"suggestion":"Remove trailing comma"}
 {"file":"test/fixtures/json/trailing_whitespace.json","line":1,"col":19,"rule":"trailing-whitespace","message":"Trailing whitespace","severity":"format","fixable":true}
@@ -38,4 +35,4 @@
 {"file":"test/fixtures/yaml/truthy_strings.yaml","line":3,"col":10,"rule":"yaml/truthy-string","message":"Ambiguous truthy string","severity":"lint","fixable":true,"suggestion":"false"}
 {"file":"test/fixtures/yaml/truthy_strings.yaml","line":4,"col":9,"rule":"yaml/truthy-string","message":"Ambiguous truthy string","severity":"lint","fixable":true,"suggestion":"true"}
 {"file":"test/fixtures/yaml/truthy_strings.yaml","line":5,"col":11,"rule":"yaml/truthy-string","message":"Ambiguous truthy string","severity":"lint","fixable":true,"suggestion":"false"}
-{"summary":{"errors":40,"files":22,"fixable":23}}
+{"summary":{"errors":37,"files":20,"fixable":21}}

@@ -23,9 +23,6 @@ pub fn runExternalTools(
         if (tools.ruff) try runRuff(allocator, io, path, diags, existing_lines);
         if (tools.ty) try runTy(allocator, io, path, diags, existing_lines);
     }
-    if (tools.tofu and isHclFile(path)) {
-        try runTofuFmt(allocator, io, path, diags);
-    }
     if (tools.hadolint and isDockerfile(path)) {
         try runHadolint(allocator, io, path, diags, existing_lines);
     }
@@ -50,13 +47,6 @@ fn isYamlFile(path: []const u8) bool {
 
 fn isPythonFile(path: []const u8) bool {
     return std.mem.endsWith(u8, path, ".py") or std.mem.endsWith(u8, path, ".pyi");
-}
-
-fn isHclFile(path: []const u8) bool {
-    return std.mem.endsWith(u8, path, ".tf") or
-        std.mem.endsWith(u8, path, ".tfvars") or
-        std.mem.endsWith(u8, path, ".hcl") or
-        std.mem.endsWith(u8, path, ".tofu");
 }
 
 fn isDockerfile(path: []const u8) bool {
@@ -101,7 +91,6 @@ pub const ToolSet = struct {
     yamllint: bool = false,
     ruff: bool = false,
     ty: bool = false,
-    tofu: bool = false,
     hadolint: bool = false,
     actionlint: bool = false,
     taplo: bool = false,
@@ -113,7 +102,6 @@ pub const ToolSet = struct {
             .yamllint = !skip.shouldSkip(.ext_yamllint) and findOnPathIn(io, path_var, "yamllint"),
             .ruff = !skip.shouldSkip(.ext_ruff) and findOnPathIn(io, path_var, "ruff"),
             .ty = !skip.shouldSkip(.ext_ty) and findOnPathIn(io, path_var, "ty"),
-            .tofu = !skip.shouldSkip(.ext_tofu_fmt) and findOnPathIn(io, path_var, "tofu"),
             .hadolint = !skip.shouldSkip(.ext_hadolint) and findOnPathIn(io, path_var, "hadolint"),
             .actionlint = !skip.shouldSkip(.ext_actionlint) and findOnPathIn(io, path_var, "actionlint"),
             .taplo = !skip.shouldSkip(.ext_taplo) and findOnPathIn(io, path_var, "taplo"),
@@ -128,7 +116,7 @@ pub const FileContext = struct {
     existing_lines: []const u32,
 };
 
-const max_tool_threads = 9;
+const max_tool_threads = @typeInfo(ToolType).@"enum".field_names.len;
 
 const ToolType = enum {
     shellcheck,
@@ -137,7 +125,6 @@ const ToolType = enum {
     ty,
     hadolint,
     actionlint,
-    tofu,
     taplo,
     nixfmt,
 };
@@ -166,11 +153,6 @@ fn toolThread(io: std.Io, tool: ToolType, contexts: []FileContext, indices: []co
         .ty => batchTy(alloc, io, contexts, indices) catch {},
         .hadolint => batchHadolint(alloc, io, contexts, indices) catch {},
         .actionlint => batchActionlint(alloc, io, contexts, indices) catch {},
-        .tofu => {
-            for (indices) |idx| {
-                runTofuFmt(alloc, io, contexts[idx].path, contexts[idx].diags) catch {};
-            }
-        },
         .taplo => {
             for (indices) |idx| {
                 runTaploFmt(alloc, io, contexts[idx].path, contexts[idx].diags) catch {};
@@ -231,7 +213,6 @@ pub fn runBatchedExternalTools(
     var shell_files: std.ArrayList(usize) = .empty;
     var yaml_files: std.ArrayList(usize) = .empty;
     var python_files: std.ArrayList(usize) = .empty;
-    var hcl_files: std.ArrayList(usize) = .empty;
     var docker_files: std.ArrayList(usize) = .empty;
     var actions_files: std.ArrayList(usize) = .empty;
     var toml_files: std.ArrayList(usize) = .empty;
@@ -241,7 +222,6 @@ pub fn runBatchedExternalTools(
         if (isShellFile(ctx.path)) try shell_files.append(allocator, i);
         if (isYamlFile(ctx.path)) try yaml_files.append(allocator, i);
         if (isPythonFile(ctx.path)) try python_files.append(allocator, i);
-        if (isHclFile(ctx.path)) try hcl_files.append(allocator, i);
         if (isDockerfile(ctx.path)) try docker_files.append(allocator, i);
         if (isGHActionsFile(ctx.path)) try actions_files.append(allocator, i);
         if (isTomlFile(ctx.path)) try toml_files.append(allocator, i);
@@ -259,7 +239,6 @@ pub fn runBatchedExternalTools(
     if (tools.ty) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .ty, contexts.items, python_files.items);
     if (tools.hadolint) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .hadolint, contexts.items, docker_files.items);
     if (tools.actionlint) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .actionlint, contexts.items, actions_files.items);
-    if (tools.tofu) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .tofu, contexts.items, hcl_files.items);
     if (tools.taplo) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .taplo, contexts.items, toml_files.items);
     if (tools.nixfmt) spawnTool(allocator, io, &threads, &shadow_sets, &thread_count, .nixfmt, contexts.items, nix_files.items);
 
@@ -285,7 +264,6 @@ pub fn runBatchedExternalTools(
 fn hasExternalFix(path: []const u8, tools: ToolSet) bool {
     return (tools.shellcheck and isShellFile(path)) or
         (tools.ruff and isPythonFile(path)) or
-        (tools.tofu and isHclFile(path)) or
         (tools.taplo and isTomlFile(path)) or
         (tools.nixfmt and isNixFile(path));
 }
@@ -408,37 +386,6 @@ fn runShellcheck(
             .display_name = display,
         });
     }
-}
-
-fn runTofuFmt(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    path: []const u8,
-    diags: *std.ArrayList(Diagnostic),
-) !void {
-    const result = std.process.run(allocator, io, .{
-        .argv = &.{ "tofu", "fmt", "-check", "-diff", path },
-        .stdout_limit = .limited(256 * 1024),
-        .stderr_limit = .limited(256 * 1024),
-    }) catch return;
-
-    // Exit 0 = already formatted, exit 3 = needs formatting
-    const exit_code = switch (result.term) {
-        .exited => |c| c,
-        else => return,
-    };
-
-    if (exit_code == 0) return;
-
-    // tofu fmt -check exits non-zero if file needs formatting
-    // Report a single diagnostic per file
-    try diags.append(allocator, .{
-        .rule = .ext_tofu_fmt,
-        .line = 1,
-        .col = 1,
-        .message = "File needs formatting (run: tofu fmt)",
-        .display_name = "tofu fmt",
-    });
 }
 
 /// Maps ruff rule codes to jab rules for deduplication.
@@ -1453,9 +1400,6 @@ pub fn runExternalFixes(allocator: std.mem.Allocator, io: std.Io, path: []const 
     if (tools.ruff and isPythonFile(path)) {
         ruffFix(allocator, io, path);
     }
-    if (tools.tofu and isHclFile(path)) {
-        tofuFix(allocator, io, path);
-    }
     if (tools.taplo and isTomlFile(path)) {
         taploFix(allocator, io, path);
     }
@@ -1484,14 +1428,6 @@ fn shellcheckFix(allocator: std.mem.Allocator, io: std.Io, path: []const u8) voi
 fn ruffFix(allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
     _ = std.process.run(allocator, io, .{
         .argv = &.{ "ruff", "check", "--fix", path },
-        .stdout_limit = .limited(256 * 1024),
-        .stderr_limit = .limited(256 * 1024),
-    }) catch return;
-}
-
-fn tofuFix(allocator: std.mem.Allocator, io: std.Io, path: []const u8) void {
-    _ = std.process.run(allocator, io, .{
-        .argv = &.{ "tofu", "fmt", path },
         .stdout_limit = .limited(256 * 1024),
         .stderr_limit = .limited(256 * 1024),
     }) catch return;
@@ -1645,12 +1581,6 @@ test "isShellFile" {
     try std.testing.expect(isShellFile("foo.sh"));
     try std.testing.expect(isShellFile("bar.bash"));
     try std.testing.expect(!isShellFile("baz.py"));
-}
-
-test "isHclFile" {
-    try std.testing.expect(isHclFile("main.tf"));
-    try std.testing.expect(isHclFile("vars.tfvars"));
-    try std.testing.expect(!isHclFile("foo.json"));
 }
 
 test "isYamlFile" {

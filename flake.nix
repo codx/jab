@@ -15,10 +15,6 @@
       url = "github:tree-sitter/tree-sitter-python";
       flake = false;
     };
-    tree-sitter-hcl = {
-      url = "github:tree-sitter-grammars/tree-sitter-hcl";
-      flake = false;
-    };
   };
 
   outputs =
@@ -29,7 +25,6 @@
       zig-overlay,
       tree-sitter-bash,
       tree-sitter-python,
-      tree-sitter-hcl,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
@@ -50,7 +45,6 @@
         externalTools = with pkgs; [
           shellcheck
           yamllint
-          opentofu
           ruff
           ty
           hadolint
@@ -81,11 +75,10 @@
 
               cp ${tree-sitter-bash}/src/parser.c $sourceRoot/grammars/bash/src/parser.c
               cp ${tree-sitter-python}/src/parser.c $sourceRoot/grammars/python/src/parser.c
-              cp ${tree-sitter-hcl}/src/parser.c $sourceRoot/grammars/hcl/src/parser.c
 
               # tree_sitter/*.h headers needed by grammar C sources
               # (parser.h, array.h etc. live in lib/src/, api.h in lib/include/)
-              for lang in bash python hcl; do
+              for lang in bash python; do
                 mkdir -p "$sourceRoot/grammars/$lang/src/tree_sitter"
                 cp $sourceRoot/vendor/tree-sitter/lib/src/parser.h \
                    $sourceRoot/vendor/tree-sitter/lib/src/array.h \
@@ -107,7 +100,7 @@
             '';
 
             meta = with pkgs.lib; {
-              description = "Single-binary linter, fixer, and formatter for bash, JSON, YAML, Python, and HCL";
+              description = "Single-binary linter, fixer, and formatter for bash, JSON, YAML, TOML, Python, and Markdown";
               license = licenses.isc;
               mainProgram = "jab";
             };
@@ -124,7 +117,6 @@
         packages.grammars = pkgs.runCommand "jab-grammars" { } ''
           install -Dm644 ${tree-sitter-bash}/src/parser.c $out/bash/parser.c
           install -Dm644 ${tree-sitter-python}/src/parser.c $out/python/parser.c
-          install -Dm644 ${tree-sitter-hcl}/src/parser.c $out/hcl/parser.c
         '';
 
         devShells.default = pkgs.mkShell {

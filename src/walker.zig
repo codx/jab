@@ -10,8 +10,6 @@ const supported_extensions = [_][]const u8{
     ".yaml", ".yml",
     ".sh",   ".bash",
     ".py",   ".pyi",
-    ".tf",   ".tfvars",
-    ".hcl",  ".tofu",
     ".md",   ".toml",
 };
 

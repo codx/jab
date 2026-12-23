@@ -9,12 +9,10 @@ pub const TreeCursor = c.TSTreeCursor;
 
 extern fn tree_sitter_bash() Language;
 extern fn tree_sitter_python() Language;
-extern fn tree_sitter_hcl() Language;
 
 pub const languages = struct {
     pub const bash = tree_sitter_bash;
     pub const python = tree_sitter_python;
-    pub const hcl = tree_sitter_hcl;
 };
 
 pub const Parser = struct {

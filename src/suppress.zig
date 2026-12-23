@@ -185,13 +185,6 @@ test "parse HTML comment style" {
     try std.testing.expect(s.isSuppressed(2, .md_heading_increment));
 }
 
-test "parse HCL comment style" {
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const s = parse(arena.allocator(), "// jab:disable deprecated-interp\nname = \"${var.x}\"\n");
-    try std.testing.expect(s.isSuppressed(2, .hcl_deprecated_interp));
-}
-
 test "parse universal rule name" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

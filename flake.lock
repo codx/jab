@@ -71,7 +71,6 @@
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",
         "tree-sitter-bash": "tree-sitter-bash",
-        "tree-sitter-hcl": "tree-sitter-hcl",
         "tree-sitter-python": "tree-sitter-python",
         "zig-overlay": "zig-overlay"
       }
@@ -120,22 +119,6 @@
       "original": {
         "owner": "tree-sitter",
         "repo": "tree-sitter-bash",
-        "type": "github"
-      }
-    },
-    "tree-sitter-hcl": {
-      "flake": false,
-      "locked": {
-        "lastModified": 1768660968,
-        "narHash": "sha256-Wp+2Zqg279kfHV3Lqcn3Gx7+Nl0PH09tya/tQTh70WA=",
-        "owner": "tree-sitter-grammars",
-        "repo": "tree-sitter-hcl",
-        "rev": "64ad62785d442eb4d45df3a1764962dafd5bc98b",
-        "type": "github"
-      },
-      "original": {
-        "owner": "tree-sitter-grammars",
-        "repo": "tree-sitter-hcl",
         "type": "github"
       }
     },
